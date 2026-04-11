@@ -511,71 +511,14 @@ project/
 - [ ] 使用 **snake_case 命名**，**四级对齐**端口声明
 - [ ] 端口信号添加 `//I1,` / `//Ox,` 位宽注释
 - [ ] 包含标准文件头（模块描述、Python对应关系、验证状态）
-- [ ] **信号声明完整性检查（防遗漏）**
-  - 用 `grep` 搜索所有赋值目标（`<=`左侧）和条件变量
-  - 对比 `wire`/`reg` 声明列表，找出未声明的信号
-  - **特别注意**：模块实例化的输出端口（如 `.valid(sig)`）也要显式声明 `wire sig;`
-  - **禁止隐式声明**：即使 Verilog 允许，也必须显式声明
-- [ ] 条件判断用 `== 1'b0` / `== 1'b1`（**禁止** `!`，**禁止**隐式 `if (valid)`）
+- [ ] **信号声明完整性检查**：所有信号显式声明，禁止隐式声明（详见 3.4 节）
+- [ ] 条件判断显式比较 `== 1'b0` / `== 1'b1`（禁止 `!` 和隐式布尔转换）
 - [ ] `else` **换行**，不跟在 `end` 后面
-- [ ] 同步逻辑加 `#U_DLY`，异步复位不加
-  - ⚠️ **特别注意**：`if-else` 分支内的赋值也要加 `#U_DLY`
-  - ✅ 推荐写法：`sig <= #U_DLY value;`（先写延时占位）
-  - ❌ 错误写法：`sig <= value;`（后补容易遗漏）
-- [ ] **Always 块分离原则（逻辑条件分组）**
-  - ✅ 推荐：**处理逻辑条件相同的信号放在同一 always 块**
-  - ✅ 推荐：**处理逻辑条件不同的信号分开写**
-  - 示例：地址计数器（每个周期+1）和 buffer 选择（仅i_last时变化）应分开
-  ```verilog
-  // ✅ 正确：分开写，逻辑清晰
-  always @(posedge clk) if (en) counter <= #U_DLY counter + 1;
-  always @(posedge clk) if (en && last) buf_sel <= #U_DLY next_sel;
-
-  // ❌ 错误：混在一起，条件判断复杂
-  always @(posedge clk) if (en) begin
-      counter <= #U_DLY counter + 1;
-      if (last) buf_sel <= #U_DLY next_sel;  // 条件不同！
-  end
-  ```
-- [ ] **begin/end 精简原则**
-  - ✅ 推荐：**单行代码省略 begin/end**，代码更简洁（注释不算代码行）
-  - ✅ 推荐：**多行代码必须加 begin/end**，提高可读性和可维护性
-  - ❌ 避免：单行代码也加 begin/end，显得冗余
-  - ❌ 避免：多行代码不加 begin/end，容易出错且难以阅读
-  ```verilog
-  // ✅ 正确：单行代码省略 begin/end（可以有注释）
-  if (rst_n == 1'b0)
-      sel <= 2'd0;
-  else if (condition)
-      // 写完一行，占用数+1，饱和在3
-      if (busy_num < 3)
-          busy_num <= #U_DLY busy_num + 1;
-
-  // ✅ 正确：多行代码使用 begin/end
-  else if (condition) begin
-      buf0_line_id <= #U_DLY in_row_idx;
-      buf1_line_id <= #U_DLY in_row_idx + 1;
-  end
-
-  // ❌ 冗余：单行代码加 begin/end
-  if (rst_n == 1'b0) begin
-      sel <= 2'd0;
-  end
-  else if (condition) begin
-      sel <= #U_DLY next_sel;
-  end
-
-  // ❌ 错误：多行代码不加 begin/end
-  else if (condition)
-      buf0_line_id <= #U_DLY in_row_idx;
-      buf1_line_id <= #U_DLY in_row_idx + 1;
-  ```
-- [ ] **信号声明和赋值分开写**
-  - ✅ 推荐：`wire sig;` + `assign sig = ...;`
-  - ❌ 不推荐：`wire sig = ...;`
-- [ ] **模块实例化接口不写复杂逻辑**
-  - ✅ 推荐：用 `assign` 提前生成控制信号，接口只放信号名
-  - ❌ 禁止：`.wr_en(valid & ready & ~sel)`
+- [ ] 同步逻辑加 `#U_DLY`，异步复位不加（详见 3.4 节 always 块编码规范表）
+- [ ] **Always 块分离原则**：条件不同的信号分开写（详见 3.4 节）
+- [ ] **begin/end 精简原则**：单行省略，多行必加（详见 3.4 节）
+- [ ] **信号声明和赋值分开写**：`wire sig;` + `assign sig = ...;`（详见 3.3/3.4 节）
+- [ ] **模块实例化接口不写复杂逻辑**：用 `assign` 提前生成控制信号（详见 3.3 节）
 - [ ] 时钟用 `clk`，低电平复位用 `rst_n`
 
 ### 算法转 RTL 时
