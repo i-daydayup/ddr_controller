@@ -179,7 +179,8 @@ line_buffer_2row_wrapper #(
 - ✅ **简单信号**：直接连接信号名 `.port(sig)`
 - ✅ **提前生成控制信号**：复杂逻辑用 `assign` 提前生成，接口只放信号名
   ```verilog
-  wire buf_wr_en = valid & ready & ~buf_sel;  // 提前生成
+  wire buf_wr_en;                              // 提前生成
+  assign buf_wr_en = valid & ready & ~buf_sel;
   .wr_en(buf_wr_en)                           // 接口只放信号名
   ```
 - ❌ **禁止在接口写逻辑**：`.wr_en(valid & ready & ~sel)` 不利于调试和波形查看
@@ -205,7 +206,7 @@ module example (
     //------------------------------------------------------------------------
     // ⚠️ 强制规则：所有信号必须显式声明，禁止隐式声明
     // 错误示例：模块实例化输出端口未声明就直接使用
-    
+
     // 控制信号
     reg [2:0] state       ;
     reg       frame_start ;
@@ -225,7 +226,7 @@ module example (
     // ✅ 推荐：先声明 wire/reg，再用 assign/always 赋值
     wire ctrl_en;
     assign ctrl_en = valid & ready & ~busy;
-    
+
     // ❌ 不推荐：声明和赋值写在一行
     // wire ctrl_en = valid & ready & ~busy;
 
@@ -312,19 +313,21 @@ end
 **单bit信号延时风格**：
 ```verilog
 // 2-stage同步（单bit用_dy[1:0]）
-reg		[1:0]	signal_dy;
+reg [1:0] signal_dy;
 always @(posedge clk or negedge rst_n) begin
-	if (rst_n == 1'b0) 
-		signal_dy <= 2'd0;
-	else begin
-		// 移位链：{当前最高位, 新数据}
-		signal_dy <= #U_DLY {signal_dy[0], signal_in};
-	end
+    if (rst_n == 1'b0)
+        signal_dy <= 2'd0;
+    else begin
+        // 移位链：{当前最高位, 新数据}
+        signal_dy <= #U_DLY {signal_dy[0], signal_in};
+    end
 end
 
 // 边沿检测使用_dy[0]和_dy[1]
-wire pos_edge = (signal_dy[0] == 1'b1) && (signal_dy[1] == 1'b0);
-wire neg_edge = (signal_dy[0] == 1'b0) && (signal_dy[1] == 1'b1);
+wire pos_edge;
+wire neg_edge;
+assign pos_edge = (signal_dy[0] == 1'b1) && (signal_dy[1] == 1'b0);
+assign neg_edge = (signal_dy[0] == 1'b0) && (signal_dy[1] == 1'b1);
 ```
 
 **多bit信号延时风格**：
@@ -333,14 +336,14 @@ wire neg_edge = (signal_dy[0] == 1'b0) && (signal_dy[1] == 1'b1);
 reg [15:0] data_d0;
 reg [15:0] data_d1;
 always @(posedge clk or negedge rst_n) begin
-	if (rst_n == 1'b0) begin
-		data_d0 <= 16'd0;
-		data_d1 <= 16'd0;
-	end
-	else begin
-		data_d0 <= #U_DLY data_in;    // 第1拍
-		data_d1 <= #U_DLY data_d0;    // 第2拍
-	end
+    if (rst_n == 1'b0) begin
+        data_d0 <= 16'd0;
+        data_d1 <= 16'd0;
+    end
+    else begin
+        data_d0 <= #U_DLY data_in;    // 第1拍
+        data_d1 <= #U_DLY data_d0;    // 第2拍
+    end
 end
 ```
 
@@ -351,34 +354,34 @@ end
 ```verilog
 // ✅ 正确：条件不同，分开描述
 always @(posedge clk or negedge rst_n) begin
-	// _dy移位链（条件：每拍都更新）
-	if (rst_n == 1'b0) 
-		sel_dy <= 2'd0;
-	else begin
-		sel_dy <= #U_DLY {sel_dy[0], sel_in};
-	end
-	
-	// synced采样（条件：边沿检测）
-	if (rst_n == 1'b0) 
-		data_synced <= 16'd0;
-	else begin			
-		if (sel_dy[0] != sel_dy[1]) begin  // 边沿检测
-			data_synced <= #U_DLY (sel_dy[0] == 1'b1) ? data_odd : data_even;
-		end
-	end
+    // _dy移位链（条件：每拍都更新）
+    if (rst_n == 1'b0)
+        sel_dy <= 2'd0;
+    else begin
+        sel_dy <= #U_DLY {sel_dy[0], sel_in};
+    end
+
+    // synced采样（条件：边沿检测）
+    if (rst_n == 1'b0)
+        data_synced <= 16'd0;
+    else begin
+        if (sel_dy[0] != sel_dy[1]) begin  // 边沿检测
+            data_synced <= #U_DLY (sel_dy[0] == 1'b1) ? data_odd : data_even;
+        end
+    end
 end
 
-// ❌ 错误：揉在一起，条件不清晰
+// ❌ 错误：条件不同的信号，不应放在同一个always块里
 always @(posedge clk) begin
-	if (rst_n == 1'b0) begin
-		sel_dy <= 2'd0;
-		data_synced <= 16'd0;
-	end
-	else begin
-		sel_dy <= {sel_dy[0], sel_in};  // 每拍都更新
-		if (sel_dy[0] != sel_dy[1])     // 只有边沿时更新
-			data_synced <= ...;
-	end
+    if (rst_n == 1'b0) begin
+        sel_dy <= 2'd0;
+        data_synced <= 16'd0;
+    end
+    else begin
+        sel_dy <= {sel_dy[0], sel_in};  // 每拍都更新
+        if (sel_dy[0] != sel_dy[1])     // 只有边沿时更新
+            data_synced <= ...;
+    end
 end
 ```
 
@@ -527,7 +530,7 @@ project/
   // ✅ 正确：分开写，逻辑清晰
   always @(posedge clk) if (en) counter <= #U_DLY counter + 1;
   always @(posedge clk) if (en && last) buf_sel <= #U_DLY next_sel;
-  
+
   // ❌ 错误：混在一起，条件判断复杂
   always @(posedge clk) if (en) begin
       counter <= #U_DLY counter + 1;
@@ -547,13 +550,13 @@ project/
       // 写完一行，占用数+1，饱和在3
       if (busy_num < 3)
           busy_num <= #U_DLY busy_num + 1;
-  
+
   // ✅ 正确：多行代码使用 begin/end
   else if (condition) begin
       buf0_line_id <= #U_DLY in_row_idx;
       buf1_line_id <= #U_DLY in_row_idx + 1;
   end
-      
+
   // ❌ 冗余：单行代码加 begin/end
   if (rst_n == 1'b0) begin
       sel <= 2'd0;
@@ -561,7 +564,7 @@ project/
   else if (condition) begin
       sel <= #U_DLY next_sel;
   end
-  
+
   // ❌ 错误：多行代码不加 begin/end
   else if (condition)
       buf0_line_id <= #U_DLY in_row_idx;
@@ -587,43 +590,26 @@ project/
 - [ ] 在文件头标注对应 wrapper 路径，便于后续维护
 
 ---
+## AI输出文件命名规则（长期有效）
 
-## 7. 重要参考文档
+所有由AI生成并保存的文件，统一采用以下命名格式：
 
-### PG231 - Video Processing Subsystem (AMD/Xilinx)
+```
+YYYYMMDD_KIMI_filename.md
+```
 
-**文档路径**: `rtl/ref/pg231-v-proc-ss-20240221.pdf`
+| 组成部分 | 说明 |
+|---------|------|
+| `YYYYMMDD` | 年月日，如 `20260411` |
+| `KIMI` | 固定标识，代表AI输出 |
+| `filename` | 根据内容主题命名，使用中文 |
+| `.md` | 文件扩展名 |
 
-**版本**: v2.4 (February 21, 2024)
+**示例：**
+- `20260411_KIMI_LED视频处理器核心关键词.md`
+- `20260411_KIMI_诺瓦星云产品分析.md`
 
-**核心启发**:
-
-1. **3-Buffer 架构验证**
-   - Deinterlacer 使用 3 个 field buffers 进行时域处理
-   - 验证了我们设计的 **3-Line Buffer 轮转架构** 的合理性
-
-2. **Scaler 工作模式**
-   - **Stream Mode**: Scaler-only 配置可在无外部 DDR 情况下工作
-   - 支持任意缩放比例，只要流带宽匹配（pixels/clock × frequency）
-   - 对比：如需帧率转换或裁剪，则需要外部帧缓冲
-
-3. **V+H 分离架构**
-   - 垂直滤波和水平滤波分离实现
-   - 优点：减少乘法器数量，提高时钟频率
-   - 公式：`VPix = Σ(Vcoef[i] × Vin[x, y+i])`，`Pixout = Σ(Hcoef[i] × VPix[x+i, y])`
-
-4. **Polyphase Scaling 原理**
-   - 输出网格与输入网格叠加，每个输出像素落在某个 phase bin 中
-   - 相位由输出像素相对输入像素的位置决定
-   - 我们的 **定点数坐标计算**（coord_int + frac）正是 phase 概念的实现
-
-5. **Buffer 管理策略**
-   - Full Fledged 配置使用 5 个 frame buffers（progressive）或 3 个 field buffers（interlaced）
-   - 读写指针管理：读指针始终比写指针落后 1 帧
-   - 帧率转换通过丢帧/重复帧实现
-
-**设计建议**:
-- 纯放大器（upsampler）优先考虑 **Stream Mode**（内部 Line Buffer）
-- 如需支持帧率转换或裁剪，则必须使用 **Memory Mode**（外部 DDR）
-- 高资源效率考虑 **V+H 分离** 架构
-- 预留 **多相滤波系数** 接口，便于扩展 bicubic/polyphase 模式
+**说明：**
+- 文件名使用中文命名，确保可读性
+- 日期格式确保文件按时间排序
+- KIMI标识便于快速识别AI生成内容
