@@ -80,10 +80,9 @@ def save_test_vectors(filename, data):
 ## 3. Verilog 代码规范
 
 ### 3.1 基础风格
-- **缩进**：Tab（1 Tab = 4 空格），**命名**：`snake_case`，**编码**：UTF-8
+- **缩进**：Tab（4空格），**命名**：`snake_case`
 - **行宽**：最大 120 字符，超过则换行
-- **等号对齐**：相邻的多行赋值/声明语句，等号必须对齐（以**最长的左边**为基准）
-- **信号/参数对齐**：相邻的多行赋值/声明/参数定义语句，左边（类型/关键字）必须对齐，等号/分号必须对齐（以**最长的左边**为基准，右边不足用空格补齐）
+- **等号对齐**：以最长左边为基准，右边不足用空格补齐
 
 #### 信号声明四级对齐（模块端口声明）
 
@@ -125,20 +124,14 @@ output reg                           rd_valid   //O1,读数据有效
 `timescale 1ns / 1ps
 
 module image_scaler #(
-    parameter DATA_WIDTH = 8,
-    parameter IMG_WIDTH  = 1920
+    parameter DATA_WIDTH = 8
 )(
-    input  wire                          clk     ,//I1,
-    input  wire                          rst_n   ,//I1,
-    input  wire                          i_valid ,//I1,
-    input  wire [DATA_WIDTH-1:0]         i_data  ,//Ix,
-    output reg                           o_valid ,//O1,
-    output reg  [DATA_WIDTH-1:0]         o_data  ,//Ox,
-    input  wire                          o_ready  //I1,
+    input  wire                  clk     ,//I1,
+    input  wire                  rst_n   ,//I1,
+    input  wire [DATA_WIDTH-1:0] i_data  ,//Ix,
+    output reg  [DATA_WIDTH-1:0] o_data   //Ox,
 );
-    // 仿真延时参数（放在 module 内最前面）
     localparam U_DLY = 1;
-
     // 模块实现...
 endmodule
 ```
@@ -162,25 +155,15 @@ line_buffer_2row_wrapper #(
 	.wr_ready      (i_ready          ) //O1,
 );
 
-// 对齐规则：
-// 1. 参数名后的左括号对齐
-// 2. 参数值后的右括号对齐（不足用Tab补齐）
-// 3. 端口连接的括号同理
-// 4. 最后一行无逗号，用空格占位使 // 对齐
+// 对齐规则：括号对齐，最后一行用空格占位使 // 对齐
 ```
-
-**对齐规则详解**：
-1. **左括号对齐**：所有参数的左括号必须在同一列
-2. **右括号对齐**：所有参数的右括号必须在同一列（不足用Tab补齐）
-3. **端口连接**：`.*(` 或 `.port_name(` 的左括号对齐
-4. **逗号处理**：最后一行无逗号时，用空格占位使 `//` 对齐
 
 **接口连接规则**：
 - ✅ **简单信号**：直接连接信号名 `.port(sig)`
 - ✅ **提前生成控制信号**：复杂逻辑用 `assign` 提前生成，接口只放信号名
   ```verilog
   wire buf_wr_en;                              // 提前生成
-  assign buf_wr_en = valid & ready & ~buf_sel;
+  assign buf_wr_en = (valid == 1'b1) && (ready == 1'b1) && (buf_sel == 1'b0);
   .wr_en(buf_wr_en)                           // 接口只放信号名
   ```
 - ❌ **禁止在接口写逻辑**：`.wr_en(valid & ready & ~sel)` 不利于调试和波形查看
@@ -191,64 +174,32 @@ line_buffer_2row_wrapper #(
 module example (
     // 端口声明
 );
-    //------------------------------------------------------------------------
-    // 仿真延时参数
-    //------------------------------------------------------------------------
     localparam U_DLY = 1;
 
-    //------------------------------------------------------------------------
-    // 参数定义
-    //------------------------------------------------------------------------
-    localparam IDLE = 3'b000;
-
-    //------------------------------------------------------------------------
     // 信号声明（按功能分组）
-    //------------------------------------------------------------------------
-    // ⚠️ 强制规则：所有信号必须显式声明，禁止隐式声明
-    // 错误示例：模块实例化输出端口未声明就直接使用
-
-    // 控制信号
     reg [2:0] state       ;
     reg       frame_start ;
+    reg [7:0] pixel_reg[0:3];
+    reg [15:0] accumulator  ;
+    integer row, col;
 
-    // 数据路径
-    reg [7:0]  pixel_reg[0:3]  ;
-    reg [15:0] accumulator     ;
-
-    // 整数变量（Testbench 中常用）
-    integer row, col   ;
-    integer out_file   ;
-    integer pixel_count;
-
-    //------------------------------------------------------------------------
-    // 信号赋值（与声明分离）
-    //------------------------------------------------------------------------
-    // ✅ 推荐：先声明 wire/reg，再用 assign/always 赋值
+    // 信号赋值（声明与赋值分离）
     wire ctrl_en;
-    assign ctrl_en = valid & ready & ~busy;
+    assign ctrl_en = (valid == 1'b1) && (ready == 1'b1) && (busy == 1'b0);
 
-    // ❌ 不推荐：声明和赋值写在一行
-    // wire ctrl_en = valid & ready & ~busy;
-
-    //------------------------------------------------------------------------
     // 组合逻辑
-    //------------------------------------------------------------------------
     always @(*) begin
         case (state)
-            IDLE: next_state = start ? READ : IDLE;
+            IDLE: next_state = (start == 1'b1) ? READ : IDLE;
         endcase
     end
 
-    //------------------------------------------------------------------------
     // 时序逻辑
-    //------------------------------------------------------------------------
     always @(posedge clk or negedge rst_n) begin
-        if (rst_n == 1'b0) begin              // 条件判断必须用 ==，禁止用 !
-            state <= IDLE;                     // 异步复位不加 U_DLY
-        end
-        else begin                            // else 必须换行，不跟在 end 后
-            state <= #U_DLY next_state;        // 同步逻辑加 U_DLY
-        end
+        if (rst_n == 1'b0)
+            state <= IDLE;
+        else
+            state <= #U_DLY next_state;
     end
 
     always @(posedge clk) begin
@@ -280,26 +231,14 @@ initial begin
 end
 ```
 
-**对齐规则**：
-- 相邻的多行赋值语句，等号必须对齐
-- 赋值语句结尾的分号也对齐
-- 以**最长的左边**为基准，右边不足用空格补齐
-
 #### always 块编码规范
 
 | 规则 | 正确 | 错误 |
 |------|------|------|
-| **条件判断** | `if (valid == 1'b1)` | `if (valid)` 或 `if (!valid)` |
+| 条件判断 | `if (valid == 1'b1)` | `if (valid)` / `if (!valid)` |
 | 复位判断 | `if (rst_n == 1'b0)` | `if (!rst_n)` |
 | else 换行 | `end`<br>`else begin` | `end else begin` |
-| U_DLY 使用 | 同步逻辑 `<= #U_DLY`，异步复位 `<=` | 异步复位加 U_DLY |
-| **if-else 分支** | `sig <= #U_DLY value;` | 分支内赋值也要加 #U_DLY |
-
-**⚠️ 条件判断强制规范（重要）**：
-- 所有条件必须显式比较 `== 1'b0` 或 `== 1'b1`
-- **禁止**隐式布尔转换：`if (valid)` → `if (valid == 1'b1)`
-- **禁止**逻辑非：`if (!valid)` → `if (valid == 1'b0)`
-- 组合逻辑中的条件同样遵循此规则：`if (state == IDLE && valid == 1'b1)`
+| U_DLY | 同步 `<= #U_DLY`，异步复位 `<=` | 异步复位加 #U_DLY |
 
 #### 跨时钟域同步编码规范
 
@@ -312,27 +251,20 @@ end
 
 **单bit信号延时风格**：
 ```verilog
-// 2-stage同步（单bit用_dy[1:0]）
 reg [1:0] signal_dy;
 always @(posedge clk or negedge rst_n) begin
     if (rst_n == 1'b0)
         signal_dy <= 2'd0;
-    else begin
-        // 移位链：{当前最高位, 新数据}
+    else
         signal_dy <= #U_DLY {signal_dy[0], signal_in};
-    end
 end
 
-// 边沿检测使用_dy[0]和_dy[1]
 wire pos_edge;
-wire neg_edge;
 assign pos_edge = (signal_dy[0] == 1'b1) && (signal_dy[1] == 1'b0);
-assign neg_edge = (signal_dy[0] == 1'b0) && (signal_dy[1] == 1'b1);
 ```
 
 **多bit信号延时风格**：
 ```verilog
-// 2-stage打拍（多bit用_d0, _d1）
 reg [15:0] data_d0;
 reg [15:0] data_d1;
 always @(posedge clk or negedge rst_n) begin
@@ -341,47 +273,28 @@ always @(posedge clk or negedge rst_n) begin
         data_d1 <= 16'd0;
     end
     else begin
-        data_d0 <= #U_DLY data_in;    // 第1拍
-        data_d1 <= #U_DLY data_d0;    // 第2拍
+        data_d0 <= #U_DLY data_in;
+        data_d1 <= #U_DLY data_d0;
     end
 end
 ```
 
-**Always块分离原则（重要）**：
-- ✅ **推荐**：一个always块内，**不同条件的信号分开在不同的if/else块**描述
-- ❌ **禁止**：把多个不同条件的赋值揉在同一个if/else里
-
+**Always块分离原则**：不同条件的信号分开写
 ```verilog
-// ✅ 正确：条件不同，分开描述
+// 条件1：每拍都更新
 always @(posedge clk or negedge rst_n) begin
-    // _dy移位链（条件：每拍都更新）
     if (rst_n == 1'b0)
         sel_dy <= 2'd0;
-    else begin
+    else
         sel_dy <= #U_DLY {sel_dy[0], sel_in};
-    end
-
-    // synced采样（条件：边沿检测）
-    if (rst_n == 1'b0)
-        data_synced <= 16'd0;
-    else begin
-        if (sel_dy[0] != sel_dy[1]) begin  // 边沿检测
-            data_synced <= #U_DLY (sel_dy[0] == 1'b1) ? data_odd : data_even;
-        end
-    end
 end
 
-// ❌ 错误：条件不同的信号，不应放在同一个always块里
-always @(posedge clk) begin
-    if (rst_n == 1'b0) begin
-        sel_dy <= 2'd0;
+// 条件2：仅边沿时更新
+always @(posedge clk or negedge rst_n) begin
+    if (rst_n == 1'b0)
         data_synced <= 16'd0;
-    end
-    else begin
-        sel_dy <= {sel_dy[0], sel_in};  // 每拍都更新
-        if (sel_dy[0] != sel_dy[1])     // 只有边沿时更新
-            data_synced <= ...;
-    end
+    else if (sel_dy[0] != sel_dy[1])
+        data_synced <= #U_DLY (sel_dy[0] == 1'b1) ? data_odd : data_even;
 end
 ```
 
@@ -440,27 +353,21 @@ endmodule
 
 ```verilog
 // Qm.n 格式：m位整数，n位小数
-localparam INT_BITS   = 8                    ;
-localparam FRAC_BITS  = 8                    ;
-localparam TOTAL_BITS = INT_BITS + FRAC_BITS ;
+localparam INT_BITS   = 8, FRAC_BITS = 8, TOTAL_BITS = 16;
 
-// 定点数乘法 (结果右移 FRAC_BITS 位)
-reg [TOTAL_BITS*2-1:0] mult_temp  ;
+// 定点数乘法
+reg [TOTAL_BITS*2-1:0] mult_temp;
 reg [TOTAL_BITS-1:0]   mult_result;
-
 always @(posedge clk) begin
     mult_temp   <= #U_DLY coeff * pixel_value;
     mult_result <= #U_DLY mult_temp >> FRAC_BITS;
 end
 
-// 溢出处理
-reg [TOTAL_BITS:0] add_temp ;
+// 溢出处理（饱和）
+reg [TOTAL_BITS:0] add_temp;
 always @(*) begin
     add_temp = operand_a + operand_b;
-    if (add_temp[TOTAL_BITS])
-        add_result = {TOTAL_BITS{1'b1}};  // 饱和
-    else
-        add_result = add_temp[TOTAL_BITS-1:0];
+    add_result = add_temp[TOTAL_BITS] ? {TOTAL_BITS{1'b1}} : add_temp[TOTAL_BITS-1:0];
 end
 ```
 
@@ -535,24 +442,12 @@ project/
 ---
 ## AI输出文件命名规则（长期有效）
 
-所有由AI生成并保存的文件，统一采用以下命名格式：
+格式：`YYYYMMDD_KIMI_中文主题.md`
 
-```
-YYYYMMDD_KIMI_filename.md
-```
-
-| 组成部分 | 说明 |
-|---------|------|
-| `YYYYMMDD` | 年月日，如 `20260411` |
-| `KIMI` | 固定标识，代表AI输出 |
-| `filename` | 根据内容主题命名，使用中文 |
-| `.md` | 文件扩展名 |
+- `YYYYMMDD`：年月日（如 20260411）
+- `KIMI`：固定标识，代表AI输出
+- `中文主题`：根据内容主题使用中文命名
 
 **示例：**
 - `20260411_KIMI_LED视频处理器核心关键词.md`
 - `20260411_KIMI_诺瓦星云产品分析.md`
-
-**说明：**
-- 文件名使用中文命名，确保可读性
-- 日期格式确保文件按时间排序
-- KIMI标识便于快速识别AI生成内容
